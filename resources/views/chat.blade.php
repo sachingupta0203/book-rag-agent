@@ -1,52 +1,40 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>Book Q&amp;A agent</title>
-    <style>
-        body { font-family: system-ui, sans-serif; max-width: 760px; margin: 32px auto; padding: 0 16px; color: #1f2328; }
-        h1 { font-size: 20px; }
-        form { display: grid; gap: 8px; margin-bottom: 24px; }
-        textarea, select, button { font: inherit; padding: 8px; border: 1px solid #c9ccd1; border-radius: 6px; }
-        textarea { min-height: 80px; }
-        button { background: #1f2328; color: #fff; cursor: pointer; }
-        button:disabled { opacity: .5; }
-        .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-        .card { border: 1px solid #d8dbe0; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
-        .q { font-weight: 600; margin-bottom: 8px; }
-        .meta { color: #59636e; font-size: 13px; margin-top: 8px; }
-        .inference { color: #9a6700; }
-        pre { background: #f6f8fa; padding: 8px; border-radius: 6px; overflow-x: auto; font-size: 13px; }
-        details { margin-top: 8px; font-size: 13px; }
-        .rate button { background: none; color: inherit; padding: 2px 8px; }
-        .error { color: #cf222e; }
-    </style>
-</head>
-<body>
-<h1>Book Q&amp;A agent</h1>
+@extends('layouts.app')
+@section('title', 'Ask')
+
+@section('content')
+<h1>Ask a book</h1>
+<p class="lead"><b>Book only</b> answers strictly from the retrieved pages. <b>Beyond the book</b> applies the book's ideas to new situations and lists its own reasoning separately.</p>
 
 @if ($books->isEmpty())
-    <p>No books yet. Run <code>php artisan book:ingest books/your-book.pdf --title="..."</code> first.</p>
-@else
-<form id="ask">
-    <div class="row">
-        <select name="book">
-            @foreach ($books as $book)
-                <option value="{{ $book->id }}">{{ $book->title }}@if ($book->author) ({{ $book->author }})@endif</option>
-            @endforeach
-        </select>
-        <label><input type="radio" name="mode" value="book" checked> Book only</label>
-        <label><input type="radio" name="mode" value="beyond"> Beyond the book</label>
+    <div class="card empty">
+        @if ($busy)
+            A book is still being ingested. <a href="{{ route('books.index') }}">See progress.</a>
+        @else
+            No books yet. <a href="{{ route('books.index') }}">Upload one</a> to start.
+        @endif
     </div>
-    <textarea name="question" placeholder="Describe a habit or a person, or ask about the book" required></textarea>
-    <button type="submit">Ask</button>
-</form>
+@else
+<div class="card">
+    <form id="ask" class="stack">
+        <div class="row">
+            <select name="book" style="width:auto">
+                @foreach ($books as $book)
+                    <option value="{{ $book->id }}" @selected($selected === $book->id)>{{ $book->title }}@if ($book->author) ({{ $book->author }})@endif</option>
+                @endforeach
+            </select>
+            <label class="row" style="font-weight:400"><input type="radio" name="mode" value="book" checked> Book only</label>
+            <label class="row" style="font-weight:400"><input type="radio" name="mode" value="beyond"> Beyond the book</label>
+        </div>
+        <textarea name="question" placeholder="Describe a habit or a person, or ask about the book" required maxlength="2000"></textarea>
+        <div class="row"><button type="submit">Ask</button><span class="hint">Ctrl + Enter to send</span></div>
+    </form>
+</div>
 @endif
 
 <div id="answers"></div>
+@endsection
 
+@push('scripts')
 <script>
 const token = document.querySelector('meta[name=csrf-token]').content;
 const form = document.getElementById('ask');
@@ -59,6 +47,21 @@ function el(tag, attrs = {}, text = '') {
     return node;
 }
 
+async function postJson(url, body) {
+    const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': token },
+        body: JSON.stringify(body),
+    });
+    let json = {};
+    try { json = await response.json(); } catch (e) {}
+    return { response, json };
+}
+
+form?.querySelector('textarea').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) form.requestSubmit();
+});
+
 form?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const data = new FormData(form);
@@ -66,26 +69,31 @@ form?.addEventListener('submit', async (event) => {
     button.disabled = true;
 
     const card = el('div', { className: 'card' });
-    card.append(el('div', { className: 'q' }, data.get('question')));
-    card.append(el('div', { className: 'meta' }, 'Thinking...'));
+    card.append(el('div', { className: 'muted' }, `${data.get('mode') === 'beyond' ? 'Beyond the book' : 'Book only'} · ${form.book.selectedOptions[0].text}`));
+    const asked = el('p');
+    asked.append(el('b', {}, data.get('question')));
+    card.append(asked);
+    const waiting = el('div', { className: 'muted' }, 'Searching the book and asking the model...');
+    card.append(waiting);
     answers.prepend(card);
 
     try {
-        const response = await fetch(`/books/${data.get('book')}/ask`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': token },
-            body: JSON.stringify({ question: data.get('question'), mode: data.get('mode') }),
-        });
-        const json = await response.json();
-        card.lastChild.remove();
+        const { response, json } = await postJson(`/books/${data.get('book')}/ask`, { question: data.get('question'), mode: data.get('mode') });
+        waiting.remove();
 
         if (!response.ok) {
-            card.append(el('div', { className: 'error' }, json.error || json.message || 'Request failed'));
+            const message = response.status === 429
+                ? 'Too many questions in a minute (limit 20). Wait a moment.'
+                : (json.error || json.message || `Request failed (${response.status})`);
+            card.append(el('div', { className: 'flash error' }, message));
             return;
         }
 
+        form.question.value = '';
         const a = json.answer;
         card.append(el('p', {}, a.answer));
+        if (a.covered === false) card.append(el('span', { className: 'badge queued' }, 'not covered by the book'));
+        if (a.parse_error) card.append(el('div', { className: 'flash warn' }, 'The model did not return valid JSON, so this is its raw reply.'));
 
         if (a.evidence.length) {
             const list = el('ul');
@@ -104,29 +112,25 @@ form?.addEventListener('submit', async (event) => {
             `${c.pinned ? 'pinned' : 'distance ' + c.distance} · pp. ${c.page_start}-${c.page_end} · ${c.preview}...`)));
         card.append(chunks);
 
-        card.append(el('div', { className: 'meta' },
+        card.append(el('div', { className: 'muted' },
             `${json.model} · ${json.input_tokens} in / ${json.output_tokens} out tokens · ≈ ₹${json.cost_inr} · ${json.latency_ms} ms`));
 
-        const rate = el('div', { className: 'rate meta' }, 'Was this right? ');
+        const rate = el('div', { className: 'row muted' }, 'Was this right? ');
         [[1, 'Yes'], [-1, 'No']].forEach(([value, label]) => {
-            const b = el('button', { type: 'button' }, label);
+            const b = el('button', { type: 'button', className: 'small secondary' }, label);
             b.onclick = async () => {
-                await fetch(`/questions/${json.question_id}/rate`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': token },
-                    body: JSON.stringify({ rating: value }),
-                });
-                rate.textContent = 'Saved.';
+                await postJson(`/questions/${json.question_id}/rate`, { rating: value });
+                rate.textContent = 'Saved. Filter by rating in Question history.';
             };
             rate.append(b);
         });
         card.append(rate);
     } catch (error) {
-        card.append(el('div', { className: 'error' }, String(error)));
+        waiting.remove();
+        card.append(el('div', { className: 'flash error' }, 'Network error: ' + error));
     } finally {
         button.disabled = false;
     }
 });
 </script>
-</body>
-</html>
+@endpush

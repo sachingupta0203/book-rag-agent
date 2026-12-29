@@ -8,6 +8,13 @@ flowchart LR
     S1[1 Extract] --> S2[2 Chunk] --> S3[3 Embed + store] --> S4[4 Retrieve] --> S5[5 Answer] --> S6[6 Beyond mode] --> S7[7 Evaluate] --> S8[8 Upgrades]
 ```
 
+## Using the web UI to learn
+
+- **Preview before ingesting:** on the Books page, "Preview chunks and cost first" shows exactly how the book was split. Fix junk here, before paying for embeddings.
+- **Search test before Ask:** check that the right pages come back for a question before blaming the model.
+- **Rate answers:** "No" ratings are your to-do list; filter them in Question history and turn them into eval questions.
+- **Queues:** uploads and evals return at once and a worker does the work. Stop the worker, upload a book, and watch it wait in "queued": that is how background jobs behave.
+
 ## Before you spend anything
 
 - **Run everything on the fake drivers first.** You can learn steps 1, 2, 4 (mechanics), 5 (prompt shape) and 7 for free.
@@ -68,7 +75,7 @@ flowchart LR
 - **Hybrid search:** combine Postgres full-text search (`tsvector`) with vector search; helps with exact names and terms.
 - **Reranking:** retrieve 20, let a model pick the best 5.
 - **Prompt caching:** pinned chunks and the system prompt repeat on every call; Claude's prompt caching makes repeated input much cheaper.
-- **Queued ingest:** move `Ingestor` into a job and run it on Horizon for big books.
+- **Horizon:** ingest and evals already run as queued jobs (`app/Jobs`); switch the queue to Redis and run them on Horizon to watch them in its dashboard.
 - **Chat memory:** send the last few turns so follow-up questions work.
 - **Many books:** everything is already keyed by `book_id`; add a book picker per question or search across books.
 - **Streaming:** stream the answer to the page instead of waiting for the full reply.

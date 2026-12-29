@@ -30,17 +30,41 @@ php artisan key:generate
 docker compose up -d            # Postgres 16 + pgvector on port 5433
 php artisan migrate
 
-php artisan book:ingest tests/Fixtures/sample-handbook.txt --title="Sample handbook"
-php artisan book:search 1 "slugs after rain"
-php artisan book:ask 1 "What eats aphids?" --show-prompt
-php artisan serve               # open http://localhost:8000
+composer serve                  # terminal 1: web app on http://127.0.0.1:8000 (64 MB uploads)
+composer worker                 # terminal 2: runs ingest and eval jobs in the background
 ```
+
+Then open http://127.0.0.1:8000, go to **Books** and upload `tests/Fixtures/sample-handbook.txt` to try the flow.
 
 The fake drivers let you run every step without spending anything. The fake embeddings only match shared words (not meaning) and the fake model just points at excerpt 1, so answers are placeholders.
 
+## Web UI
+
+Everything the commands do is also in the browser:
+
+| Page | What you can do |
+| --- | --- |
+| **Ask** | Pick a book, choose "Book only" or "Beyond the book", get a cited answer with retrieved chunks, tokens and cost; rate it right/wrong |
+| **Books** | Upload a PDF/.txt/.md with title, author and book-specific instructions; **Preview** shows pages, chunks, tokens and embedding cost before any API call |
+| **Book › Overview & chunks** | Ingest progress, errors, stats; browse/filter chunks, pin/unpin; edit title, author, instructions; re-ingest with new settings; delete |
+| **Book › Search test** | Retrieval only: nearest chunks with cosine distance, no LLM cost |
+| **Book › Question history** | Every question with answer, evidence, inference, raw reply, tokens, cost; filter by source and rating |
+| **Book › Evals** | Paste or edit a JSON question set, run it in the background, compare runs (score, settings, cost) |
+| **Costs** | Estimated spend by book, model and source, plus embedding cost |
+| **Settings** | Current drivers, models, chunking, retrieval, pgvector version, queue and upload limits, with warnings for missing keys or a dimension mismatch (keys are never shown) |
+
+Ingesting and evals run as queued jobs, so keep `composer worker` running. Pages refresh by themselves while a job runs.
+Prefer no worker? Set `QUEUE_CONNECTION=sync` in `.env` and they run during the request instead.
+
+Uploads: `composer serve` allows 64 MB. Plain `php artisan serve` uses PHP's default (often 2 MB), and the app tells you when a file is too big.
+
+There is no login: it's a local learning app. Don't put it on the internet as it is.
+
 ## Use your own book with real models
 
-1. Put the PDF in `books/` (git-ignored; never commit a book).
+Upload it on the **Books** page, or use the commands below. Uploaded files are stored in `storage/app/private/uploads` (git-ignored).
+
+1. For the command line, put the PDF in `books/` (git-ignored; never commit a book).
 2. Buy API credit (Claude has a $5 minimum; OpenAI is prepaid too) and put the keys in `.env`:
    ```
    RAG_EMBEDDINGS_DRIVER=openai
@@ -93,6 +117,9 @@ Free alternative: install [Ollama](https://ollama.com), `ollama pull nomic-embed
 | `app/Rag/Chat/*` | Claude (plain HTTP), Ollama, fake |
 | `app/Rag/AnswerParser.php` | Defensive JSON parsing |
 | `app/Rag/BookAgent.php` | The question flow end to end |
+| `app/Rag/Evaluator.php` | Scores a question set (used by `book:eval` and the Evals page) |
+| `app/Jobs/*` | Queued ingest and eval jobs |
+| `app/Http/Controllers/*`, `resources/views/*` | The web UI (Blade, no build step) |
 | `prompts/personality-colours.md` | Book-specific instructions for the colour book |
 | `eval/questions.example.json` | Starter test set |
 

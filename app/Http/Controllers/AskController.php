@@ -14,9 +14,13 @@ use Throwable;
 
 class AskController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
-        return view('chat', ['books' => Book::orderBy('title')->get(['id', 'title', 'author'])]);
+        return view('chat', [
+            'books' => Book::where('status', Book::READY)->orderBy('title')->get(['id', 'title', 'author']),
+            'selected' => (int) $request->query('book'),
+            'busy' => Book::whereIn('status', [Book::QUEUED, Book::PROCESSING])->count(),
+        ]);
     }
 
     public function ask(Request $request, Book $book, BookAgent $agent): JsonResponse
@@ -25,6 +29,10 @@ class AskController extends Controller
             'question' => ['required', 'string', 'max:2000'],
             'mode' => ['required', Rule::in(PromptBuilder::MODES)],
         ]);
+
+        if (! $book->isReady()) {
+            return response()->json(['error' => 'This book is not ready yet (status: '.$book->status.').'], 409);
+        }
 
         try {
             $result = $agent->ask($book, $data['question'], $data['mode']);
