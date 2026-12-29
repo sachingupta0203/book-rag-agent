@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\BasicAuth;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -13,7 +14,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        $middleware->web(append: BasicAuth::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // A file bigger than PHP's post_max_size arrives as an empty request. Explain it instead of a 413 page.

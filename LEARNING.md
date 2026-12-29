@@ -15,6 +15,14 @@ flowchart LR
 - **Rate answers:** "No" ratings are your to-do list; filter them in Question history and turn them into eval questions.
 - **Queues:** uploads and evals return at once and a worker does the work. Stop the worker, upload a book, and watch it wait in "queued": that is how background jobs behave.
 
+## What the Docker setup teaches
+
+- **One image, two jobs:** `app` and `worker` run the same image with different commands. Read `docker-compose.yml` to see how.
+- **Volumes:** books and the database live in named volumes, so rebuilding containers doesn't lose data. `docker compose down -v` does.
+- **Config through the environment:** `.env` feeds the containers; Docker overrides `DB_HOST=db` because inside the network the database is reached by its service name.
+- **Healthchecks and start order:** the worker waits until `app` has migrated; `app` waits until Postgres is healthy.
+- **Why `DB_QUEUE_RETRY_AFTER=3700`:** a queue hands a job to another worker if it hasn't finished within that time. The default 90 s would start a second copy of a long ingest.
+
 ## Before you spend anything
 
 - **Run everything on the fake drivers first.** You can learn steps 1, 2, 4 (mechanics), 5 (prompt shape) and 7 for free.

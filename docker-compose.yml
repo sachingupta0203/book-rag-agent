@@ -1,17 +1,107 @@
-# Postgres 16 with the pgvector extension, on host port 5433 so it won't clash
-# with a Postgres you may already run on 5432.
+# Full stack:  docker compose up -d --build      (first time: make setup)
+#
+#   web     nginx, the only public port (APP_PORT, default 8080)
+#   app     PHP-FPM running Laravel; runs migrations on start
+#   worker  queue:work for ingest and eval jobs
+#   db      Postgres 16 + pgvector
+#   ollama  optional free local models:  docker compose --profile ollama up -d
+#
+# Settings come from .env (copy .env.example). The "environment" blocks below
+# override the few values that must differ inside Docker.
+
+x-laravel: &laravel
+  build:
+    context: .
+    target: app
+    args:
+      COMPOSER_DEV: ${COMPOSER_DEV:-0}
+  image: book-rag-agent-app
+  env_file: .env
+  environment: &laravel-env
+    DB_CONNECTION: pgsql
+    DB_HOST: db
+    DB_PORT: 5432
+    DB_DATABASE: ${DB_DATABASE:-book_rag}
+    DB_USERNAME: ${DB_USERNAME:-book}
+    DB_PASSWORD: ${DB_PASSWORD:-secret}
+    LOG_CHANNEL: stderr
+    # Jobs can run for minutes; without this the queue would start a second copy after 90s.
+    DB_QUEUE_RETRY_AFTER: 3700
+  volumes:
+    # Uploaded books and logs survive rebuilds, and app + worker see the same files.
+    - storage:/var/www/html/storage
+  extra_hosts:
+    # Lets OLLAMA_URL=http://host.docker.internal:11434 reach Ollama installed on the host.
+    - "host.docker.internal:host-gateway"
+  depends_on:
+    db:
+      condition: service_healthy
+  restart: unless-stopped
+
 services:
   db:
     image: pgvector/pgvector:pg16
     environment:
-      POSTGRES_USER: book
-      POSTGRES_PASSWORD: secret
-      POSTGRES_DB: book_rag
-    ports:
-      - "5433:5432"
+      POSTGRES_DB: ${DB_DATABASE:-book_rag}
+      POSTGRES_USER: ${DB_USERNAME:-book}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-secret}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    # Only reachable from this machine (for a DB client or running tests outside Docker).
+    ports:
+      - "127.0.0.1:${DB_HOST_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  app:
+    <<: *laravel
+    environment:
+      <<: *laravel-env
+      RUN_MIGRATIONS: "true"
+    # Healthy once the entrypoint has migrated and cached config (it does that last).
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(is_file('/var/www/html/bootstrap/cache/config.php') ? 0 : 1);"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  worker:
+    <<: *laravel
+    command: ["php", "artisan", "queue:work", "--tries=1", "--timeout=3600", "--sleep=2"]
+    depends_on:
+      app:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      target: web
+    image: book-rag-agent-web
+    ports:
+      - "${APP_PORT:-8080}:80"
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/up >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    volumes:
+      - ollama:/root/.ollama
+    restart: unless-stopped
 
 volumes:
   pgdata:
+  storage:
+  ollama:

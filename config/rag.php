@@ -77,4 +77,10 @@ return [
         'input_per_mtok' => (float) env('RAG_PRICE_INPUT', 0.10),
         'output_per_mtok' => (float) env('RAG_PRICE_OUTPUT', 0.50),
     ],
+
+    // Optional HTTP basic auth for the whole site (see App\Http\Middleware\BasicAuth).
+    'basic_auth' => [
+        'user' => env('APP_BASIC_AUTH_USER'),
+        'password' => env('APP_BASIC_AUTH_PASSWORD'),
+    ],
 ];
