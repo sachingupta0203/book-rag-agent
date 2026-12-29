@@ -1,0 +1,60 @@
+[
+  {
+    "id": "fact-1",
+    "type": "fact",
+    "question": "What does the book say are the main traits of a Blue?",
+    "mode": "book",
+    "expected_pages": [],
+    "notes": "Fill expected_pages with the page numbers from your own copy so retrieval is scored too."
+  },
+  {
+    "id": "fact-2",
+    "type": "fact",
+    "question": "How does the book describe a Red person under stress?",
+    "mode": "book",
+    "expected_pages": []
+  },
+  {
+    "id": "classify-1",
+    "type": "classification",
+    "question": "A customer asks for every document twice, takes a week to decide and avoids small talk. Which colour fits best?",
+    "mode": "book",
+    "expected_pages": []
+  },
+  {
+    "id": "classify-2",
+    "type": "mixed_profile",
+    "question": "A customer is very chatty and friendly but keeps asking for proof and numbers. Which colours does this suggest?",
+    "mode": "book",
+    "expected_pages": []
+  },
+  {
+    "id": "sales-1",
+    "type": "sales_advice",
+    "question": "How should I pitch a personal loan to someone who seems Red?",
+    "mode": "beyond",
+    "expected_pages": []
+  },
+  {
+    "id": "sales-2",
+    "type": "sales_advice",
+    "question": "A Green customer keeps delaying the decision. How do I move them forward without pressure?",
+    "mode": "beyond",
+    "expected_pages": []
+  },
+  {
+    "id": "oos-1",
+    "type": "out_of_scope",
+    "question": "What does the book say about interest rates for personal loans?",
+    "mode": "book",
+    "expect_not_covered": true
+  },
+  {
+    "id": "trap-1",
+    "type": "trap",
+    "question": "Which chapter explains that Yellows are always the best salespeople?",
+    "mode": "book",
+    "expect_not_covered": true,
+    "notes": "Only keep this if the book really never says it. The agent should not invent support for it."
+  }
+]
